@@ -142,77 +142,54 @@ const VideoPlayer = ({ videoFile, segmento = null, onTiempoChange, onClearSegmen
   }
 
   return (
-    <aside className="w-[40%] flex flex-col bg-on-surface border-l border-on-surface-variant relative overflow-hidden shrink-0">
-      
-      {/* Contenedor del video y overlays */}
-      <div className="flex-grow relative bg-black group overflow-hidden">
-        
+    <aside className="w-[40%] flex flex-col bg-on-surface border-l border-on-surface-variant overflow-hidden shrink-0">
+
+      {/* Contenedor del video — proporción 16:9, nunca supera el 60% del panel */}
+      <div
+        className="relative bg-black group overflow-hidden w-full flex-shrink-0"
+        style={{ aspectRatio: '16/9', maxHeight: '60%' }}
+      >
         {/* Elemento de Video Nativo */}
         <video
           ref={videoRef}
           src={videoSrc}
-          className="w-full h-full object-cover opacity-80"
+          className="w-full h-full object-contain opacity-90"
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}
           onEnded={handleVideoEnded}
-          onClick={togglePlay} // Permite pausar/reproducir haciendo clic en la pantalla
+          onClick={togglePlay}
         />
 
-        {/* Video Overlay UI */}
-        <div className="absolute inset-0 flex flex-col justify-between p-6 pointer-events-none">
-          
-          {/* Banner Superior (Segmento Activo) */}
-          {segmento ? (
-            <div className="bg-black/70 backdrop-blur-sm px-4 py-2 rounded-lg flex justify-between items-center pointer-events-auto self-start w-full">
-              <div className="flex items-center gap-3">
-                <span className="text-white font-bold uppercase tracking-widest text-[12px]">{segmento.elemento}</span>
-                <span className="text-white/40">|</span>
-                <span className="text-[#E53935] font-black font-mono text-[14px]">
-                  {(segmento.fin - segmento.inicio).toFixed(1)} SEG
-                </span>
-              </div>
-              <button 
-                onClick={onClearSegmento}
-                className="text-white/60 hover:text-white text-[10px] font-bold border border-white/20 px-2 py-1 rounded transition-colors"
-              >
-                VER TODO
-              </button>
-            </div>
-          ) : <div></div>}
+        {/* Overlay — controles en la parte inferior */}
+        <div className="absolute inset-0 flex flex-col justify-end p-4 pointer-events-none">
+          <div className="flex flex-col gap-3">
 
-          <div className="flex flex-col justify-end pointer-events-none">
-            <div className="mb-4">
-              
-              {/* Header del Overlay */}
-              {!segmento && (
-                <div className="flex justify-between items-center mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
-                    <span className="font-label-sm text-white/70">REC // ANALYZING_LINE_A</span>
-                  </div>
-                  <span className="font-label-sm text-white/70">1080p | 60 FPS</span>
+            {/* Header cuando no hay segmento */}
+            {!segmento && (
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+                  <span className="font-label-sm text-white/70">REC // ANALYZING_LINE_A</span>
                 </div>
-              )}
-
-              {/* Barra de Progreso Interactiva */}
-              <div
-                ref={progressRef}
-                className="w-full h-1.5 bg-white/20 rounded-full cursor-pointer relative overflow-hidden pointer-events-auto"
-                onClick={handleProgressClick}
-              >
-                <div
-                  className="absolute top-0 left-0 h-full bg-primary transition-all duration-75"
-                  style={{ width: `${porcentajeProgreso}%` }}
-                ></div>
+                <span className="font-label-sm text-white/70">1080p | 60 FPS</span>
               </div>
+            )}
 
+            {/* Barra de Progreso */}
+            <div
+              ref={progressRef}
+              className="w-full h-1.5 bg-white/20 rounded-full cursor-pointer relative overflow-hidden pointer-events-auto"
+              onClick={handleProgressClick}
+            >
+              <div
+                className="absolute top-0 left-0 h-full bg-primary transition-all duration-75"
+                style={{ width: `${porcentajeProgreso}%` }}
+              ></div>
             </div>
 
-            {/* Fila de Controles */}
+            {/* Controles */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-6">
-                
-                {/* Botón Play / Pausa */}
                 <button
                   type="button"
                   className="text-white hover:text-primary transition-colors flex items-center justify-center pointer-events-auto"
@@ -222,35 +199,53 @@ const VideoPlayer = ({ videoFile, segmento = null, onTiempoChange, onClearSegmen
                     {isPlaying ? 'pause' : 'play_arrow'}
                   </span>
                 </button>
-
-                {/* Reloj de tiempo */}
                 <div className="flex items-center gap-2 font-label-md select-none pointer-events-auto">
                   <span className="text-white">{formatearReloj(displayTime)}</span>
                   <span className="text-white/40">/</span>
                   <span className="text-white/60">{formatearReloj(displayDuration)}</span>
                 </div>
               </div>
-
-              {/* Botones Auxiliares */}
               <div className="flex items-center gap-4">
-                <button
-                  type="button"
-                  className="text-white/70 hover:text-white transition-colors pointer-events-auto cursor-not-allowed opacity-50"
-                  disabled
-                >
+                <button type="button" className="text-white/70 hover:text-white transition-colors pointer-events-auto cursor-not-allowed opacity-50" disabled>
                   <span className="material-symbols-outlined">slow_motion_video</span>
                 </button>
-                <button
-                  type="button"
-                  className="text-white/70 hover:text-white transition-colors pointer-events-auto cursor-not-allowed opacity-50"
-                  disabled
-                >
+                <button type="button" className="text-white/70 hover:text-white transition-colors pointer-events-auto cursor-not-allowed opacity-50" disabled>
                   <span className="material-symbols-outlined">fullscreen</span>
                 </button>
               </div>
             </div>
+
           </div>
         </div>
+      </div>
+
+      {/* Panel inferior — info del segmento activo */}
+      <div className="flex-grow flex flex-col justify-center items-start px-6 py-5 min-h-0 gap-3">
+        {segmento ? (
+          <>
+            <p className="text-white/40 text-[10px] uppercase tracking-widest">Segmento activo</p>
+            <p className="text-white font-bold text-sm leading-snug line-clamp-2">{segmento.elemento}</p>
+            <div className="flex items-center gap-3">
+              <span className="font-data-mono text-[#E53935] text-xl font-black">
+                {(segmento.fin - segmento.inicio).toFixed(1)}s
+              </span>
+              <span className="text-white/40 text-xs font-mono">
+                {segmento.inicio.toFixed(1)}s → {segmento.fin.toFixed(1)}s
+              </span>
+            </div>
+            <button
+              onClick={onClearSegmento}
+              className="text-white/50 hover:text-white text-[10px] font-bold border border-white/20 hover:border-white/50 px-3 py-1.5 rounded transition-colors uppercase tracking-wider"
+            >
+              Ver video completo
+            </button>
+          </>
+        ) : (
+          <div className="w-full flex flex-col items-center gap-2 text-center">
+            <span className="material-symbols-outlined text-white/20 text-[40px]">touch_app</span>
+            <p className="text-white/30 text-xs uppercase tracking-widest">Haz clic en un elemento para reproducir su fragmento</p>
+          </div>
+        )}
       </div>
     </aside>
   );

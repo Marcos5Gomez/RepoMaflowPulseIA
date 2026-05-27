@@ -121,7 +121,7 @@ def extract_frames(file_path: str, interval_seconds: int = None) -> Tuple[List[I
         raise GeminiUploadError(error_msg) from e
 
 
-def analyze_video(frames: List[Image.Image], video_duration: float, interval_seconds: int = FRAME_INTERVAL_SECONDS) -> Dict[str, Any]:
+def analyze_video(frames: List[Image.Image], video_duration: float, interval_seconds: int = FRAME_INTERVAL_SECONDS, descripcion: str = "") -> Dict[str, Any]:
     """
     Envía los frames extraídos a gemini-2.5-flash para realizar un análisis de cronometraje
     industrial utilizando el prompt configurado.
@@ -143,9 +143,20 @@ def analyze_video(frames: List[Image.Image], video_duration: float, interval_sec
         logger.error(error_msg)
         raise GeminiAnalysisError(error_msg)
 
+    # Bloque de contexto adicional aportado por el usuario
+    contexto_adicional = ""
+    if descripcion and descripcion.strip():
+        contexto_adicional = (
+            f"CONTEXTO DEL OPERADOR (usa esta información para mejorar tu análisis):\n"
+            f"\"{descripcion.strip()}\"\n\n"
+        )
+
     prompt_exacto = (
+    f"{contexto_adicional}"
     f"Eres un experto senior en cronometraje industrial directo por observación de video.\n"
-    f"TU MISIÓN: Identificar los ciclos reales de trabajo del operario y medir cuánto tarda cada acción.\n\n"
+    f"TU MISIÓN: Identificar los ciclos reales de trabajo del operario y medir cuánto tarda cada acción.\n"
+    f"IDIOMA: Toda la información textual (campo 'elemento') debe estar escrita en castellano.\n\n"
+
     f"REGLAS DE ORO (INCUMPLIMIENTO = ERROR CRÍTICO):\n"
     f"1. PROHIBIDO MTM/TMU: No desgloses acciones en micro-movimientos (alcanzar, coger, mover). "
     f"Cronometra la ACCIÓN COMPLETA (ej: 'Montar pieza' o 'Atornillar base').\n"
@@ -155,11 +166,25 @@ def analyze_video(frames: List[Image.Image], video_duration: float, interval_sec
     f"5. ACCIONES REPETIDAS: Si una acción se repite varias veces a lo largo del video, NO la agrupes en un solo elemento con tiempo promedio. "
     f"Devuelve UN solo elemento con TODAS sus repeticiones como muestras individuales, "
     f"cada una con su segundo de inicio real y su duración real observada.\n"
-    f"6. CATEGORÍAS: Clasifica cada elemento obligatoriamente en una de estas tres categorías:\n"
-    f"   - Tmanual: acción manual del operario\n"
-    f"   - Tmaquina: tiempo de máquina sin intervención del operario\n"
-    f"   - Tespera: espera del operario sin actividad ni máquina\n"
-    f"7. DURACIÓN PROMEDIO: Calcula duracion_promedio como la media aritmética real de todas las muestras del elemento.\n\n"
+
+    f"6. CATEGORÍAS — árbol de decisión estricto (elige UNA):\n"
+    f"   Pregunta 1: ¿El OPERARIO ejecuta físicamente la acción con sus manos o cuerpo?\n"
+    f"     SÍ → categoria: \"Tmanual\"  (coger, colocar, ensamblar, atornillar, pulsar, mover, inspeccionar con manos, etc.)\n"
+    f"   Pregunta 2: ¿Una MÁQUINA, herramienta automática o proceso autónomo realiza el trabajo\n"
+    f"              mientras el operario SOLO vigila, espera o puede hacer otra cosa?\n"
+    f"     SÍ → categoria: \"Tmaquina\"  (ciclo de prensa, soldadura automática, CNC, robot, transportador, enfriamiento forzado, etc.)\n"
+    f"   Pregunta 3: ¿NI el operario trabaja NI ninguna máquina está en ciclo activo?\n"
+    f"     SÍ → categoria: \"Tespera\"  (operario parado esperando señal, pieza enfriándose por convección, espera de material, etc.)\n"
+    f"   REGLA CLAVE: Si el operario sujeta o guía MIENTRAS la máquina actúa → \"Tmanual\" (el operario es necesario).\n"
+    f"                Si la máquina actúa sola y el operario podría apartarse → \"Tmaquina\".\n\n"
+
+    f"7. TIPO DE FRECUENCIA — clasifica obligatoriamente en UNA de estas dos opciones:\n"
+    f"   - \"frecuencial\": la acción aparece MÁS DE UNA VEZ en el video (es parte del ciclo repetitivo del proceso).\n"
+    f"   - \"basico\":      la acción aparece UNA SOLA VEZ en el video (preparación, ajuste puntual, arranque, fin de lote, etc.).\n"
+    f"   REGLA: si el elemento tiene 2 o más muestras → siempre \"frecuencial\". Si solo tiene 1 muestra, razona si es parte del ciclo o es un evento único.\n\n"
+
+    f"8. DURACIÓN PROMEDIO: Calcula duracion_promedio como la media aritmética real de todas las muestras del elemento.\n\n"
+
     f"Video de {video_duration:.1f}s capturado cada {interval_seconds}s.\n\n"
     f"Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta, "
     f"sin explicaciones, sin texto adicional, sin bloques de código markdown:\n"
@@ -169,6 +194,7 @@ def analyze_video(frames: List[Image.Image], video_duration: float, interval_sec
     f"      \"numero\": 1,\n"
     f"      \"elemento\": \"Descripción de la acción completa\",\n"
     f"      \"categoria\": \"Tmanual\",\n"
+    f"      \"tipo_frecuencia\": \"frecuencial\",\n"
     f"      \"muestras\": [\n"
     f"        {{\"numero\": 1, \"duracion\": 2.5, \"inicio_video\": 0.5}},\n"
     f"        {{\"numero\": 2, \"duracion\": 2.4, \"inicio_video\": 15.0}}\n"

@@ -32,7 +32,7 @@ const MuestrasGrid = ({
           <div 
             key={idx} 
             className="muestra-box muestra-box-active group"
-            onClick={() => onMuestraClick && onMuestraClick(m.inicio_video)}
+            onClick={() => onMuestraClick && onMuestraClick(m)}
           >
             <div className="muestra-badge">{m.numero}</div>
             <div className="muestra-duracion">{m.duracion.toFixed(1)}</div>

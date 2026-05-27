@@ -3,7 +3,7 @@ import uuid
 import logging
 from typing import List
 from datetime import datetime
-from fastapi import APIRouter, File, UploadFile, HTTPException, status, Response
+from fastapi import APIRouter, File, Form, UploadFile, HTTPException, status, Response
 from app.services import gemini_service, export_service
 from app.services.gemini_service import GeminiServiceError, GeminiUploadError, GeminiAnalysisError
 from app.models.video_models import AnalisisResponse, ElementoTrabajo, Muestra
@@ -27,7 +27,10 @@ ALLOWED_EXTENSIONS = {".mp4", ".mov"}
     summary="Subir y analizar un video con Gemini para cronometraje industrial",
     status_code=status.HTTP_200_OK
 )
-async def analizar_video(video: UploadFile = File(..., description="Archivo de video en formato .mp4 o .mov")) -> AnalisisResponse:
+async def analizar_video(
+    video: UploadFile = File(..., description="Archivo de video en formato .mp4 o .mov"),
+    descripcion: str = Form(default="", description="Descripción opcional del proceso o contexto del video para guiar a la IA")
+) -> AnalisisResponse:
     """
     Endpoint que recibe un archivo de video, lo valida, lo almacena temporalmente y utiliza
     el servicio de Gemini para obtener el cronometraje detallado de los elementos de trabajo.
@@ -68,7 +71,7 @@ async def analizar_video(video: UploadFile = File(..., description="Archivo de v
         frames, video_duration, interval_used = gemini_service.extract_frames(temp_file_path)
 
         # 5. Analizar el video con el modelo gemini-2.5-flash
-        resultado_raw = gemini_service.analyze_video(frames, video_duration, interval_used)
+        resultado_raw = gemini_service.analyze_video(frames, video_duration, interval_used, descripcion=descripcion)
 
         # 6. Mapear y validar el resultado con los modelos de Pydantic
         elementos_raw = resultado_raw.get("elementos", [])
@@ -97,10 +100,17 @@ async def analizar_video(video: UploadFile = File(..., description="Archivo de v
                 if not muestras:
                     continue
                 
+                # Validar tipo_frecuencia; si Gemini no lo devuelve o devuelve un valor inesperado,
+                # derivarlo automáticamente del número de muestras como fallback.
+                tipo_frecuencia_raw = str(e.get("tipo_frecuencia", "")).strip().lower()
+                if tipo_frecuencia_raw not in ("frecuencial", "basico"):
+                    tipo_frecuencia_raw = "frecuencial" if len(muestras) > 1 else "basico"
+
                 elem = ElementoTrabajo(
                     numero=int(e.get("numero", i + 1)),
                     elemento=str(e.get("elemento", "Elemento sin descripción")),
                     categoria=str(e.get("categoria", "Tmanual")),
+                    tipo_frecuencia=tipo_frecuencia_raw,
                     muestras=muestras,
                     duracion_promedio=float(e.get("duracion_promedio", 0.0))
                 )

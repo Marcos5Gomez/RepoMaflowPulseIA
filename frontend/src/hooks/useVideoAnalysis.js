@@ -8,6 +8,7 @@ export const useVideoAnalysis = (onAnalisisCompleto) => {
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [descripcion, setDescripcion] = useState('');
 
   const handleSelectFile = (selectedFile) => {
     setError(null);
@@ -45,7 +46,7 @@ export const useVideoAnalysis = (onAnalisisCompleto) => {
     setError(null);
 
     try {
-      const resultado = await analizarVideo(file);
+      const resultado = await analizarVideo(file, descripcion);
       if (onAnalisisCompleto) {
         onAnalisisCompleto(resultado, file);
       }
@@ -59,13 +60,16 @@ export const useVideoAnalysis = (onAnalisisCompleto) => {
   const limpiarSeleccion = () => {
     setFile(null);
     setError(null);
+    setDescripcion('');
   };
 
   return {
     file,
     loading,
     error,
+    descripcion,
     setError,
+    setDescripcion,
     handleSelectFile,
     iniciarAnalisis,
     limpiarSeleccion,

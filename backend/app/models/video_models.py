@@ -6,12 +6,13 @@ class Muestra(BaseModel):
     duracion: float 
     inicio_video: float 
 
-class ElementoTrabajo(BaseModel): 
-    numero: int 
-    elemento: str 
-    categoria: str 
-    muestras: List[Muestra] 
-    duracion_promedio: float 
+class ElementoTrabajo(BaseModel):
+    numero: int
+    elemento: str
+    categoria: str
+    tipo_frecuencia: str = "basico"   # "frecuencial" | "basico"
+    muestras: List[Muestra]
+    duracion_promedio: float
 
 class AnalisisResponse(BaseModel): 
     elementos: List[ElementoTrabajo] 

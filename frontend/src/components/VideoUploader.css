@@ -139,6 +139,75 @@
   color: #ff4d4d;
 }
 
+/* Sección de descripción adicional para la IA */
+.descripcion-section {
+  width: 100%;
+  margin-top: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  animation: fadeIn 0.3s ease;
+}
+
+.descripcion-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.descripcion-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.descripcion-opcional {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--text);
+  margin-left: 2px;
+}
+
+.descripcion-textarea {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  background: var(--social-bg);
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  color: var(--text-h);
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 80px;
+  box-sizing: border-box;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  outline: none;
+}
+
+.descripcion-textarea::placeholder {
+  color: var(--text);
+  opacity: 0.65;
+}
+
+.descripcion-textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(170, 59, 255, 0.12);
+}
+
+.descripcion-counter {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--text);
+  text-align: right;
+  align-self: flex-end;
+}
+
 /* Botones de acción */
 .uploader-actions {
   width: 100%;

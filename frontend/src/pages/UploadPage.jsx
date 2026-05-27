@@ -16,6 +16,7 @@ const UploadPage = ({ onAnalisisCompleto }) => {
   const [analyzeStatus, setAnalyzeStatus] = useState('idle'); // 'idle' | 'processing' | 'completed'
   const [progressPercent, setProgressPercent] = useState(0);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState(null);
+  const [descripcion, setDescripcion] = useState('');
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -95,7 +96,7 @@ const UploadPage = ({ onAnalisisCompleto }) => {
     setError(null);
 
     try {
-      const response = await analizarVideo(selectedFile);
+      const response = await analizarVideo(selectedFile, descripcion);
       setAnalyzeStatus('completed');
       if (onAnalisisCompleto) {
         onAnalisisCompleto(response, selectedFile);
@@ -193,6 +194,30 @@ const UploadPage = ({ onAnalisisCompleto }) => {
                 <span className="material-symbols-outlined">upload_file</span>
                 SELECCIONAR ARCHIVO
               </button>
+            </div>
+
+            {/* Descripción adicional para la IA */}
+            <div className="industrial-card rounded-xl p-6">
+              <label
+                htmlFor="descripcion-ia"
+                className="flex items-center gap-2 font-label-sm text-label-sm uppercase tracking-widest text-on-surface font-bold mb-3"
+              >
+                <span className="material-symbols-outlined text-industrial-red text-sm">chat</span>
+                Contexto para la IA
+                <span className="normal-case tracking-normal text-on-surface-variant font-normal text-xs ml-1">(opcional)</span>
+              </label>
+              <textarea
+                id="descripcion-ia"
+                rows={3}
+                maxLength={500}
+                value={descripcion}
+                onChange={(e) => setDescripcion(e.target.value)}
+                placeholder="Describe el proceso o el contexto del video para mejorar el análisis... Ej: 'Operario ensamblando componentes electrónicos, ciclos de 30-60 segundos aprox.'"
+                className="w-full bg-[#F5F5F5] border border-outline-variant rounded-lg px-4 py-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-industrial-red transition-colors resize-none font-body-md"
+              />
+              <div className="text-right mt-1">
+                <span className="text-xs text-on-surface-variant font-data-mono">{descripcion.length}/500</span>
+              </div>
             </div>
 
             {/* File Ready Section */}

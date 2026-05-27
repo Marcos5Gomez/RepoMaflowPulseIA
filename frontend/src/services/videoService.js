@@ -5,9 +5,12 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 /**
  * Servicio para gestionar llamadas a la API relacionadas con video.
  */
-export const analizarVideo = async (file) => {
+export const analizarVideo = async (file, descripcion = '') => {
   const formData = new FormData();
   formData.append('video', file);
+  if (descripcion && descripcion.trim()) {
+    formData.append('descripcion', descripcion.trim());
+  }
 
   try {
     const response = await axios.post(`${API_URL}/api/video/analizar`, formData, {

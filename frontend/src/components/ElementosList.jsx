@@ -136,9 +136,16 @@ const ElementosList = ({
                         <span className="font-label-sm text-outline">
                           ID: {String(elem.numero).padStart(2, '0')}-MC
                         </span>
-                        <div className="flex gap-2">
+                        <div className="flex gap-2 flex-wrap">
                           <span className={`px-2 py-0.5 border text-[10px] font-bold uppercase tracking-wider ${estiloCategoria}`}>
-                            {categoria}
+                            {elem.categoria || categoria}
+                          </span>
+                          <span className={`px-2 py-0.5 border text-[10px] font-bold uppercase tracking-wider ${
+                            elem.tipo_frecuencia === 'frecuencial'
+                              ? 'bg-purple-100 text-purple-800 border-purple-300'
+                              : 'bg-gray-100 text-gray-600 border-gray-300'
+                          }`}>
+                            {elem.tipo_frecuencia === 'frecuencial' ? '↺ Frecuencial' : '◆ Básico'}
                           </span>
                         </div>
                       </div>
@@ -173,10 +180,9 @@ const ElementosList = ({
                     {elem.muestras.length > 1 && (
                       <MuestrasGrid 
                         muestras={elem.muestras} 
-                        onMuestraClick={(inicio_video) => {
-                          const muestra = elem.muestras.find(m => m.inicio_video === inicio_video);
+                        onMuestraClick={(muestra) => {
                           onMuestraClick && onMuestraClick(muestra, elem);
-                        }} 
+                        }}
                         onAnadirMuestra={() => onAnadirMuestra && onAnadirMuestra(elem)}
                         onEditMuestra={(muestra) => onEditMuestra && onEditMuestra(muestra, elem)}
                         onDeleteMuestra={(muestra) => onDeleteMuestra && onDeleteMuestra(muestra, elem)}
