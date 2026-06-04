@@ -30,11 +30,8 @@ const ResultsPage = ({ elementos = [], videoFile, onVolver }) => {
   // Auxiliar para ordenar y renumerar secuencialmente
   const reordenarYRenumerar = (lista) => {
     return [...lista]
-      .sort((a, b) => a.inicio - b.inicio)
-      .map((item, index) => ({
-        ...item,
-        numero: index + 1
-      }));
+      .sort((a, b) => (a.muestras?.[0]?.inicio_video ?? 0) - (b.muestras?.[0]?.inicio_video ?? 0))
+      .map((item, index) => ({ ...item, numero: index + 1 }));
   };
 
   // Manejar cambio de tiempo del reproductor
@@ -79,13 +76,11 @@ const ResultsPage = ({ elementos = [], videoFile, onVolver }) => {
   const handleExportar = async () => {
     try {
       const response = await exportarExcel(elementosList);
-      const blob = new Blob([response.data], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      });
+      const blob = new Blob([response.data], { type: 'text/csv; charset=utf-8' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `cronometraje_${Date.now()}.xlsx`);
+      link.setAttribute('download', `cronometraje_${Date.now()}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -138,6 +133,56 @@ const ResultsPage = ({ elementos = [], videoFile, onVolver }) => {
   const handleAddClick = () => {
     setElementoParaEditar(null);
     setIsModalOpen(true);
+  };
+
+  const handleReorder = (nuevaLista) => {
+    setElementosList(nuevaLista.map((item, index) => ({ ...item, numero: index + 1 })));
+  };
+
+  // Duración total del estudio: suma de duracion_promedio de todos los elementos.
+  // Para Tmaquina marcha: agrupa por grupo_simultaneo y solo suma el de mayor duración de cada grupo.
+  // Fallback (sin grupo_simultaneo): agrupa por inicio_video similar (tolerancia 2s).
+  const calcularDuracionTotalEstudio = (elementos) => {
+    let total = 0;
+    const gruposVisitados = new Set();
+    const visitados = new Set();
+
+    for (let i = 0; i < elementos.length; i++) {
+      if (visitados.has(i)) continue;
+      const elem = elementos[i];
+
+      if (elem.categoria !== 'Tmaquina marcha') {
+        total += elem.duracion_promedio || 0;
+        continue;
+      }
+
+      // Tmaquina marcha con grupo_simultaneo explícito
+      if (elem.grupo_simultaneo != null) {
+        if (gruposVisitados.has(elem.grupo_simultaneo)) continue;
+        gruposVisitados.add(elem.grupo_simultaneo);
+        const maxDur = elementos
+          .filter(e => e.categoria === 'Tmaquina marcha' && e.grupo_simultaneo === elem.grupo_simultaneo)
+          .reduce((max, e) => Math.max(max, e.duracion_promedio || 0), 0);
+        total += maxDur;
+      } else {
+        // Fallback: agrupar por inicio_video similar
+        const inicioI = elem.muestras?.[0]?.inicio_video ?? 0;
+        let maxDur = elem.duracion_promedio || 0;
+        visitados.add(i);
+        for (let j = i + 1; j < elementos.length; j++) {
+          if (visitados.has(j)) continue;
+          if (elementos[j].categoria !== 'Tmaquina marcha') continue;
+          const inicioJ = elementos[j].muestras?.[0]?.inicio_video ?? 0;
+          if (Math.abs(inicioI - inicioJ) <= 2) {
+            maxDur = Math.max(maxDur, elementos[j].duracion_promedio || 0);
+            visitados.add(j);
+          }
+        }
+        total += maxDur;
+      }
+    }
+
+    return total;
   };
 
   // --- Manejo de Muestras Individuales ---
@@ -252,6 +297,7 @@ const ResultsPage = ({ elementos = [], videoFile, onVolver }) => {
           onExportar={handleExportar}
           onAddClick={handleAddClick}
           onDeleteClick={handleDeleteElement}
+          onReorder={handleReorder}
         />
         <VideoPlayer
           videoFile={videoFile}
@@ -278,10 +324,17 @@ const ResultsPage = ({ elementos = [], videoFile, onVolver }) => {
         <div className="flex items-center gap-2">
           <span className="text-outline-variant text-[11px] font-label-sm uppercase tracking-widest">DURACIÓN PROMEDIO CICLO:</span>
           <span className="text-white font-bold font-label-md">
-            {(elementosList.length > 0 
-              ? elementosList.reduce((sum, item) => sum + (item.duracion_promedio || 0), 0) / elementosList.length 
+            {(elementosList.length > 0
+              ? elementosList.reduce((sum, item) => sum + (item.duracion_promedio || 0), 0) / elementosList.length
               : 0
             ).toFixed(1)} seg
+          </span>
+        </div>
+        <div className="w-px h-6 bg-outline-variant/20"></div>
+        <div className="flex items-center gap-2">
+          <span className="text-outline-variant text-[11px] font-label-sm uppercase tracking-widest">DURACIÓN TOTAL ESTUDIO:</span>
+          <span className="text-[#E53935] font-bold font-label-md">
+            {calcularDuracionTotalEstudio(elementosList).toFixed(1)} seg
           </span>
         </div>
       </footer>

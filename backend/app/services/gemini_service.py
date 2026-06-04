@@ -73,22 +73,23 @@ def extract_frames(file_path: str, interval_seconds: int = None) -> Tuple[List[I
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         video_duration = total_frames / fps if fps > 0 else 0.0
 
-        # Optimización: calcular el intervalo dinámicamente entre 5 y 10 segundos
+        # Intervalo dinámico reducido para mayor cobertura temporal del video
         if interval_seconds is None:
             if video_duration < 60:
-                interval_seconds = 5
+                interval_seconds = 2
             elif video_duration < 120:
-                interval_seconds = 7
+                interval_seconds = 3
             elif video_duration < 180:
-                interval_seconds = 8
+                interval_seconds = 4
             else:
-                interval_seconds = 10
+                interval_seconds = 5
 
         frame_interval = max(1, int(fps * interval_seconds))
 
         logger.info(f"Video: {video_duration:.1f}s, {fps:.0f} FPS, extrayendo 1 frame cada {interval_seconds}s...")
 
         frames = []
+        timestamps = []   # segundo exacto en el video de cada frame capturado
         frame_count = 0
 
         while True:
@@ -96,11 +97,13 @@ def extract_frames(file_path: str, interval_seconds: int = None) -> Tuple[List[I
             if not ret:
                 break
             if frame_count % frame_interval == 0:
+                timestamp = round(frame_count / fps, 2) if fps > 0 else 0.0
                 rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 pil_image = Image.fromarray(rgb_frame)
                 # Redimensionar para reducir el consumo de tokens en Gemini
                 pil_image.thumbnail((512, 512))
                 frames.append(pil_image)
+                timestamps.append(timestamp)
             frame_count += 1
 
         cap.release()
@@ -111,7 +114,7 @@ def extract_frames(file_path: str, interval_seconds: int = None) -> Tuple[List[I
             raise GeminiUploadError(error_msg)
 
         logger.info(f"Se extrajeron {len(frames)} frames del video correctamente.")
-        return frames, video_duration, interval_seconds
+        return frames, timestamps, video_duration, interval_seconds
 
     except Exception as e:
         if isinstance(e, (GeminiServiceError, FileNotFoundError)):
@@ -121,7 +124,7 @@ def extract_frames(file_path: str, interval_seconds: int = None) -> Tuple[List[I
         raise GeminiUploadError(error_msg) from e
 
 
-def analyze_video(frames: List[Image.Image], video_duration: float, interval_seconds: int = FRAME_INTERVAL_SECONDS, descripcion: str = "") -> Dict[str, Any]:
+def analyze_video(frames: List[Image.Image], timestamps: List[float], video_duration: float, interval_seconds: int = FRAME_INTERVAL_SECONDS, descripcion: str = "") -> Dict[str, Any]:
     """
     Envía los frames extraídos a gemini-2.5-flash para realizar un análisis de cronometraje
     industrial utilizando el prompt configurado.
@@ -160,32 +163,98 @@ def analyze_video(frames: List[Image.Image], video_duration: float, interval_sec
     f"REGLAS DE ORO (INCUMPLIMIENTO = ERROR CRÍTICO):\n"
     f"1. PROHIBIDO MTM/TMU: No desgloses acciones en micro-movimientos (alcanzar, coger, mover). "
     f"Cronometra la ACCIÓN COMPLETA (ej: 'Montar pieza' o 'Atornillar base').\n"
-    f"2. CRONOMETRAJE DIRECTO: Solo reporta el tiempo real observado. No inventes muestras para rellenar huecos ni para llegar al final del video.\n"
+    f"2. TIEMPOS REALES: Usa solo los tiempos observados en los frames etiquetados. "
+    f"No dupliques ocurrencias reales ni inventes acciones que no ocurrieron.\n"
     f"3. SIN RESÚMENES: No incluyas NUNCA un elemento que resuma todo el video o que dure lo mismo que el video completo.\n"
-    f"4. FIN REAL: Si la última acción termina en el segundo 3.2 de un video de 4.0, el reporte TERMINA en el 3.2. NO rellenes los 0.8s restantes con 'esperas' o 'muestras vacías'.\n"
-    f"5. ACCIONES REPETIDAS: Si una acción se repite varias veces a lo largo del video, NO la agrupes en un solo elemento con tiempo promedio. "
-    f"Devuelve UN solo elemento con TODAS sus repeticiones como muestras individuales, "
-    f"cada una con su segundo de inicio real y su duración real observada.\n"
+    f"4. COBERTURA TOTAL — REGLA OBLIGATORIA: El análisis DEBE cubrir el 100% del video, desde el segundo 0 hasta el segundo {video_duration:.1f}.\n"
+    f"   Todo segundo del video pertenece a algún elemento. Los huecos entre acciones principales son también\n"
+    f"   elementos válidos: desplazamientos, recolocaciones, esperas, búsqueda de herramientas, giros, transiciones.\n"
+    f"   Descríbelos con precisión (ej: 'Desplazamiento a zona de montaje', 'Espera de pieza', 'Recolocación').\n"
+    f"   Categoría: 'Tmanual' si el operario se mueve o actúa, 'Tmaquina' si la máquina actúa sola y sin operario.\n"
+    f"   COMPROBACIÓN FINAL obligatoria antes de responder: suma todos los (inicio_video + duracion) de la última\n"
+    f"   muestra de cada elemento. El resultado debe alcanzar el segundo {video_duration:.1f}. Si no llega, añade\n"
+    f"   el elemento de transición que falta hasta cubrir el total.\n\n"
+    f"5. AGRUPACIÓN DE ACCIONES — distingue dos casos:\n"
+    f"   a) REPETICIÓN DENTRO DE UN MISMO BLOQUE: la misma acción ocurre varias veces seguidas "
+    f"o dentro de la misma fase del ciclo, sin que intervengan acciones diferentes entre medias. "
+    f"→ UN SOLO elemento con todas esas repeticiones como muestras individuales.\n"
+    f"      Ejemplo: atornillar tuerca 1, tuerca 2, tuerca 3 seguidas = 1 elemento con 3 muestras.\n"
+    f"   b) MISMA ACCIÓN EN DISTINTA POSICIÓN DEL CICLO: el mismo tipo de acción reaparece "
+    f"después de que hayan ocurrido otras acciones diferentes. "
+    f"→ ELEMENTO SEPARADO para cada posición; NO los fusiones aunque sean idénticos.\n"
+    f"      Ejemplo: Ciclo = Coger pieza(x3) → Soldar → Inspeccionar → Coger pieza(x2). "
+    f"El primer bloque 'Coger pieza' y el segundo son ELEMENTOS DISTINTOS (E1 y E4). "
+    f"Ambos se marcan como tipo_frecuencia 'frecuencial' porque ese tipo de acción aparece "
+    f"en múltiples posiciones del ciclo.\n"
+    f"   REGLA CLAVE: si entre dos ocurrencias del mismo tipo de acción hay al menos otra acción "
+    f"diferente → son elementos distintos.\n"
 
-    f"6. CATEGORÍAS — árbol de decisión estricto (elige UNA):\n"
-    f"   Pregunta 1: ¿El OPERARIO ejecuta físicamente la acción con sus manos o cuerpo?\n"
-    f"     SÍ → categoria: \"Tmanual\"  (coger, colocar, ensamblar, atornillar, pulsar, mover, inspeccionar con manos, etc.)\n"
-    f"   Pregunta 2: ¿Una MÁQUINA, herramienta automática o proceso autónomo realiza el trabajo\n"
-    f"              mientras el operario SOLO vigila, espera o puede hacer otra cosa?\n"
-    f"     SÍ → categoria: \"Tmaquina\"  (ciclo de prensa, soldadura automática, CNC, robot, transportador, enfriamiento forzado, etc.)\n"
-    f"   Pregunta 3: ¿NI el operario trabaja NI ninguna máquina está en ciclo activo?\n"
-    f"     SÍ → categoria: \"Tespera\"  (operario parado esperando señal, pieza enfriándose por convección, espera de material, etc.)\n"
-    f"   REGLA CLAVE: Si el operario sujeta o guía MIENTRAS la máquina actúa → \"Tmanual\" (el operario es necesario).\n"
-    f"                Si la máquina actúa sola y el operario podría apartarse → \"Tmaquina\".\n\n"
+    f"6. CATEGORÍAS — árbol de decisión estricto (elige UNA de las tres):\n"
+    f"   \"Tmanual\"        → El OPERARIO ejecuta la acción con sus manos o cuerpo Y la máquina NO está en ciclo simultáneo.\n"
+    f"                       Ejemplos: coger, colocar, ensamblar, atornillar, pulsar, mover, inspeccionar con manos.\n"
+    f"   \"Tmaquina\"       → Una MÁQUINA actúa de forma autónoma Y el operario NO realiza ninguna operación en paralelo.\n"
+    f"                       El operario podría apartarse. Ejemplos: ciclo de prensa, CNC, robot soldador, transportador.\n"
+    f"   \"Tmaquina marcha\" → El OPERARIO realiza una acción A LA VEZ que una MÁQUINA realiza otra labor simultáneamente.\n"
+    f"                       IMPORTANTE - REGLA CRÍTICA DE TIEMPO:\n"
+    f"                       - Este elemento registra SOLO la acción del OPERARIO.\n"
+    f"                       - NUNCA suma su tiempo al tiempo total del ciclo, porque ocurre simultáneamente con un Tmaquina.\n"
+    f"                       - Se reporta con su tiempo real medido, pero para cálculos de tiempo de ciclo se ignora.\n"
+    f"                       - Siempre debe tener grupo_simultaneo asignado, vinculándose al elemento Tmaquina correspondiente.\n"
+    f"                       CAMPO OBLIGATORIO 'grupo_simultaneo': asigna el mismo número entero a TODOS los elementos\n"
+    f"                       (tanto Tmaquina como Tmaquina marcha) que ocurren simultáneamente.\n"
+    f"                       Cada momento de simultaneidad distinto tiene su propio número de grupo único.\n"
+    f"                       Ejemplo con dos momentos de simultaneidad distintos en el video:\n"
+    f"                         E2 'Inspeccionar pieza' Tmaquina marcha grupo_simultaneo=1 (segundo 5-7)\n"
+    f"                         E3 'Ciclo de prensa' Tmaquina grupo_simultaneo=1 (segundo 5-9)\n"
+    f"                           → E2 NO suma al tiempo total; E3 sí. Tiempo del grupo = 9-5 = 4 segundos.\n"
+    f"                         E7 'Preparar siguiente pieza' Tmaquina marcha grupo_simultaneo=2 (segundo 42-45)\n"
+    f"                         E8 'Transporte en banda' Tmaquina grupo_simultaneo=2 (segundo 42-46)\n"
+    f"                           → E7 NO suma; E8 sí. Tiempo del grupo = 46-42 = 4 segundos.\n"
+    f"                       Para elementos que NO son Tmaquina marcha, grupo_simultaneo debe ser null.\n\n"
 
     f"7. TIPO DE FRECUENCIA — clasifica obligatoriamente en UNA de estas dos opciones:\n"
     f"   - \"frecuencial\": la acción aparece MÁS DE UNA VEZ en el video (es parte del ciclo repetitivo del proceso).\n"
     f"   - \"basico\":      la acción aparece UNA SOLA VEZ en el video (preparación, ajuste puntual, arranque, fin de lote, etc.).\n"
     f"   REGLA: si el elemento tiene 2 o más muestras → siempre \"frecuencial\". Si solo tiene 1 muestra, razona si es parte del ciclo o es un evento único.\n\n"
 
-    f"8. DURACIÓN PROMEDIO: Calcula duracion_promedio como la media aritmética real de todas las muestras del elemento.\n\n"
+    f"8. DURACIÓN MÍNIMA: Ninguna muestra puede tener una duración inferior a 2 segundos.\n"
+    f"   Si una acción real dura menos de 2s, fusiónala con la acción inmediatamente anterior o posterior\n"
+    f"   que tenga más relación con ella. Nunca reportes una muestra con duracion < 2.0.\n\n"
+    f"9. DURACIÓN PROMEDIO: Calcula duracion_promedio como la media aritmética real de todas las muestras del elemento.\n\n"
 
-    f"Video de {video_duration:.1f}s capturado cada {interval_seconds}s.\n\n"
+    f"10. TIMESTAMPS — REGLA CRÍTICA PARA inicio_video Y duracion:\n"
+    f"   Cada imagen que recibes está precedida de una etiqueta con su segundo exacto en el video,\n"
+    f"   por ejemplo: '[Segundo 12.50s]'. Esos son los únicos tiempos fiables.\n"
+    f"   - inicio_video: usa el timestamp del frame donde la acción EMPIEZA a observarse.\n"
+    f"   - duracion: calcula la diferencia entre el frame donde la acción TERMINA y el frame donde EMPIEZA.\n"
+    f"   - Si la acción empieza entre dos frames, usa el timestamp del frame anterior (donde todavía no ha empezado)\n"
+    f"     más una estimación parcial basada en lo que se ve en el frame siguiente.\n"
+    f"   - NO inventes tiempos. NO uses el intervalo fijo para calcular: usa los timestamps etiquetados.\n\n"
+
+    f"11. MUESTRAS EXACTAS — REGLA CRÍTICA:\n"
+    f"    Si una acción se realiza N veces, el elemento debe tener EXACTAMENTE N muestras, ni más ni menos.\n"
+    f"    - No dupliques ni fusiones ocurrencias reales dentro del mismo elemento.\n"
+    f"    - Cada muestra representa UNA ocurrencia real observada en el video.\n"
+    f"    - IMPORTANTE: esta regla prohíbe duplicar muestras dentro de un elemento, NO prohíbe crear\n"
+    f"      elementos de transición para cubrir los huecos entre acciones (ver Regla 4).\n\n"
+
+    f"12. ORDEN CRONOLÓGICO GLOBAL — REGLA CRÍTICA:\n"
+    f"    a) EXCLUSIVIDAD: Ninguna muestra puede solapar la ventana de tiempo de una muestra de otro elemento distinto,\n"
+    f"       EXCEPTO los pares 'Tmaquina marcha' que son simultáneos por definición.\n\n"
+    f"    b) ORDEN ESTRICTO ENTRE ELEMENTOS: La numeración de elementos DEBE reflejar el orden cronológico\n"
+    f"       de su PRIMERA aparición en el video. Regla de verificación:\n"
+    f"       Para todo par de elementos consecutivos N y N+1:\n"
+    f"         muestras[0].inicio_video del elemento N  <  muestras[0].inicio_video del elemento N+1\n"
+    f"       Ejemplo CORRECTO:   E5 primera muestra → segundo 20,  E6 primera muestra → segundo 28.\n"
+    f"       Ejemplo INCORRECTO: E5 primera muestra → segundo 38,  E6 primera muestra → segundo 28.\n"
+    f"       (E5 aparece después de E6 → ERROR: renumera para que el orden sea cronológico).\n\n"
+    f"    c) ORDEN INTERNO: Las muestras dentro de un mismo elemento deben estar ordenadas\n"
+    f"       cronológicamente (muestra 1 < muestra 2 < muestra 3 por inicio_video).\n\n"
+    f"    d) COHERENCIA GLOBAL: Aunque los elementos frecuenciales se repiten, la numeración se fija\n"
+    f"       por su PRIMERA ocurrencia. Una muestra posterior de E5 puede caer después de la primera\n"
+    f"       muestra de E6, pero NUNCA la primera muestra de E5 puede ser posterior a la primera de E6.\n\n"
+
+    f"Video de {video_duration:.1f}s con un frame capturado cada {interval_seconds}s.\n\n"
     f"Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta, "
     f"sin explicaciones, sin texto adicional, sin bloques de código markdown:\n"
     f"{{\n"
@@ -195,6 +264,7 @@ def analyze_video(frames: List[Image.Image], video_duration: float, interval_sec
     f"      \"elemento\": \"Descripción de la acción completa\",\n"
     f"      \"categoria\": \"Tmanual\",\n"
     f"      \"tipo_frecuencia\": \"frecuencial\",\n"
+    f"      \"grupo_simultaneo\": null,\n"
     f"      \"muestras\": [\n"
     f"        {{\"numero\": 1, \"duracion\": 2.5, \"inicio_video\": 0.5}},\n"
     f"        {{\"numero\": 2, \"duracion\": 2.4, \"inicio_video\": 15.0}}\n"
@@ -208,16 +278,21 @@ def analyze_video(frames: List[Image.Image], video_duration: float, interval_sec
     try:
         logger.info(f"Iniciando el análisis de {len(frames)} frames con gemini-2.5-flash...")
 
-        # Cargar el modelo
-        model = genai.GenerativeModel("gemini-2.5-flash")
+        # Cargar el modelo (configurable por variable de entorno, por defecto gemini-2.0-flash)
+        model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+        model = genai.GenerativeModel(model_name)
 
         # Configurar la respuesta como tipo JSON para garantizar su validez
         generation_config = {
             "response_mime_type": "application/json"
         }
 
-        # Construir el contenido: frames + prompt
-        contents = list(frames) + [prompt_exacto]
+        # Construir el contenido: frames intercalados con sus timestamps + prompt
+        contents = []
+        for img, ts in zip(frames, timestamps):
+            contents.append(f"[Segundo {ts:.2f}s]")
+            contents.append(img)
+        contents.append(prompt_exacto)
 
         # Realizar la llamada de análisis
         response = model.generate_content(

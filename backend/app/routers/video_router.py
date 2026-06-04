@@ -68,10 +68,10 @@ async def analizar_video(
         logger.info("Archivo guardado localmente de forma exitosa.")
 
         # 4. Extraer fotogramas del video con intervalo dinámico (5-10 segundos)
-        frames, video_duration, interval_used = gemini_service.extract_frames(temp_file_path)
+        frames, timestamps, video_duration, interval_used = gemini_service.extract_frames(temp_file_path)
 
         # 5. Analizar el video con el modelo gemini-2.5-flash
-        resultado_raw = gemini_service.analyze_video(frames, video_duration, interval_used, descripcion=descripcion)
+        resultado_raw = gemini_service.analyze_video(frames, timestamps, video_duration, interval_used, descripcion=descripcion)
 
         # 6. Mapear y validar el resultado con los modelos de Pydantic
         elementos_raw = resultado_raw.get("elementos", [])
@@ -81,10 +81,15 @@ async def analizar_video(
             try:
                 muestras_raw = e.get("muestras", [])
                 muestras: List[Muestra] = []
-                for j, m in enumerate(muestras_raw):
+                for m in muestras_raw:
                     duracion_m = float(m.get("duracion", 0.0))
                     inicio_m = float(m.get("inicio_video", 0.0))
                     
+                    # Filtro: descartar muestras de duración mínima < 2s
+                    if duracion_m < 2.0:
+                        logger.warning(f"Omitiendo muestra con duración inferior a 2s: {duracion_m}s")
+                        continue
+
                     # Filtro de seguridad: Si la muestra cubre casi todo el video (ej: > 90%),
                     # es probable que sea un resumen de Gemini y no una acción discreta.
                     if duracion_m >= (video_duration * 0.90):
@@ -106,11 +111,15 @@ async def analizar_video(
                 if tipo_frecuencia_raw not in ("frecuencial", "basico"):
                     tipo_frecuencia_raw = "frecuencial" if len(muestras) > 1 else "basico"
 
+                grupo_raw = e.get("grupo_simultaneo")
+                grupo_simultaneo = int(grupo_raw) if grupo_raw is not None else None
+
                 elem = ElementoTrabajo(
                     numero=int(e.get("numero", i + 1)),
                     elemento=str(e.get("elemento", "Elemento sin descripción")),
                     categoria=str(e.get("categoria", "Tmanual")),
                     tipo_frecuencia=tipo_frecuencia_raw,
+                    grupo_simultaneo=grupo_simultaneo,
                     muestras=muestras,
                     duracion_promedio=float(e.get("duracion_promedio", 0.0))
                 )
@@ -119,6 +128,12 @@ async def analizar_video(
                 logger.error(f"Error al parsear el elemento {e}: {str(val_err)}")
                 # Si algún elemento de la respuesta tiene formato erróneo, continuar con los demás
                 continue
+
+        # Garantizar orden cronológico por primera muestra y renumerar secuencialmente.
+        # Esto corrige cualquier desorden que Gemini devuelva ignorando la regla del prompt.
+        elementos.sort(key=lambda e: e.muestras[0].inicio_video if e.muestras else 0)
+        for idx, elem in enumerate(elementos, start=1):
+            elem.numero = idx
 
         # Calcular totales para el esquema final
         total_elementos = len(elementos)
@@ -176,30 +191,30 @@ async def analizar_video(
 
 @router.post(
     "/exportar-excel",
-    summary="Exportar los elementos de cronometraje a un archivo Excel profesional",
+    summary="Exportar los elementos de cronometraje a un archivo CSV",
     status_code=status.HTTP_200_OK
 )
 def exportar_excel(elementos: List[ElementoTrabajo]) -> Response:
     """
-    Recibe los elementos de cronometraje en formato JSON y devuelve un archivo Excel
-    formateado para su descarga directa.
+    Recibe los elementos de cronometraje en formato JSON y devuelve un archivo CSV
+    con dos secciones (Cronometraje y Detalle Muestras) listo para su descarga.
     """
     try:
-        excel_bytes = export_service.generar_excel(elementos)
-        
+        csv_bytes = export_service.generar_csv(elementos)
+
         # Generar nombre del archivo con marca de tiempo actual
         fecha_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"cronometraje_{fecha_str}.xlsx"
-        
+        filename = f"cronometraje_{fecha_str}.csv"
+
         # Preparar respuesta de archivo en FastAPI
         headers = {
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "Access-Control-Expose-Headers": "Content-Disposition"  # Permitir que el frontend acceda al nombre del archivo
+            "Access-Control-Expose-Headers": "Content-Disposition"
         }
-        
+
         return Response(
-            content=excel_bytes,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            content=csv_bytes,
+            media_type="text/csv; charset=utf-8",
             headers=headers
         )
     except Exception as e:

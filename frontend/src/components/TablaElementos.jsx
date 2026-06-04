@@ -37,7 +37,7 @@ const TablaElementos = ({ elementos = [], currentTime = 0, onElementoClick }) =>
       
       // Intentar extraer el nombre del archivo desde las cabeceras expuestas
       const contentDisposition = response.headers['content-disposition'];
-      let filename = `cronometraje_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      let filename = `cronometraje_${new Date().toISOString().slice(0, 10)}.csv`;
       
       if (contentDisposition) {
         const filenameMatch = contentDisposition.match(/filename="?(.+?)"?$/);
@@ -48,7 +48,7 @@ const TablaElementos = ({ elementos = [], currentTime = 0, onElementoClick }) =>
 
       // Crear un enlace de descarga temporal y simular el clic para descargar el archivo
       const blob = new Blob([response.data], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        type: 'text/csv; charset=utf-8'
       });
       const url = window.URL.createObjectURL(blob);
       

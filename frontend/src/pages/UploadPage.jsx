@@ -114,7 +114,7 @@ const UploadPage = ({ onAnalisisCompleto }) => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#271716] font-body-md">
+    <div className="min-h-screen flex flex-col bg-white text-[#000000] font-body-md">
 
       {/* TopNavBar */}
       <header className="border-b border-outline-variant flex justify-between items-center w-full px-container-margin py-4 top-0 z-50 bg-[#0A0A0A]">
@@ -297,7 +297,7 @@ const UploadPage = ({ onAnalisisCompleto }) => {
                 }}
               ></div>
               <div className="relative mb-6">
-                <div className="w-16 h-16 border-4 border-[#271716] rounded-full"></div>
+                <div className="w-16 h-16 border-4 border-[#000000] rounded-full"></div>
                 <div className={`absolute inset-0 w-16 h-16 border-4 border-transparent border-t-industrial-red rounded-full ${analyzeStatus === 'processing' ? 'spinner-pulse' : ''}`}></div>
               </div>
               <h4 className="text-on-surface font-bold text-xl mb-2 uppercase tracking-tight">
@@ -352,6 +352,13 @@ const UploadPage = ({ onAnalisisCompleto }) => {
                   <p className="text-sm text-on-surface-variant">
                     Detección automática de <span className="text-on-surface font-medium">Tmanual</span> y{' '}
                     <span className="text-on-surface font-medium">Tmaquina</span>.
+                  </p>
+                </li>
+                <li className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-outline text-md mt-1">check_circle</span>
+                  <p className="text-sm text-on-surface-variant">
+                    Detección automática de elementos <span className="text-on-surface font-medium">Frecuenciales</span> y{' '}
+                    <span className="text-on-surface font-medium">Básicos</span>.
                   </p>
                 </li>
                 <li className="flex items-start gap-3">

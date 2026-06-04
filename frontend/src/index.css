@@ -10,7 +10,7 @@
   --color-on-secondary-container: #00355c;
   --color-inverse-surface: #3e2c2a;
   --color-inverse-primary: #ffb4ac;
-  --color-on-background: #271716;
+  --color-on-background: #000000;
   --color-on-primary: #ffffff;
   --color-inverse-on-surface: #ffedea;
   --color-tertiary-fixed: #ffdbcb;
@@ -25,7 +25,7 @@
   --color-on-primary-fixed: #410002;
   --color-tertiary: #9c4000;
   --color-primary-fixed-dim: #ffb4ac;
-  --color-on-surface: #271716;
+  --color-on-surface: #000000;
   --color-surface-tint: #bb171c;
   --color-on-secondary-fixed-variant: #00497d;
   --color-tertiary-fixed-dim: #ffb692;
@@ -76,7 +76,7 @@
 body {
   margin: 0;
   background-color: #ffffff;
-  color: #271716;
+  color: #000000;
   font-family: 'IBM Plex Sans', sans-serif;
 }
 
