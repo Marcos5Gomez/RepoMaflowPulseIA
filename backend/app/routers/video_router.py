@@ -191,20 +191,27 @@ async def analizar_video(
 
 @router.post(
     "/exportar-excel",
-    summary="Exportar los elementos de cronometraje a un archivo CSV",
+    summary="Exportar los elementos de cronometraje a un archivo Excel profesional",
     status_code=status.HTTP_200_OK
 )
 def exportar_excel(elementos: List[ElementoTrabajo]) -> Response:
     """
-    Recibe los elementos de cronometraje en formato JSON y devuelve un archivo CSV
-    con dos secciones (Cronometraje y Detalle Muestras) listo para su descarga.
+    Recibe los elementos de cronometraje en formato JSON y devuelve un archivo Excel
+    profesional con dos hojas (Ficha y Elementos) con estilos y formatos personalizados.
     """
     try:
-        csv_bytes = export_service.generar_csv(elementos)
+        # Información del estudio (por defecto vacía, puede expandirse en el futuro)
+        estudio_info = {
+            "operation": "Análisis de Cronometraje",
+            "reference": "",
+            "analyst": ""
+        }
+        
+        excel_bytes = export_service.generar_excel(elementos, estudio_info)
 
         # Generar nombre del archivo con marca de tiempo actual
         fecha_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"cronometraje_{fecha_str}.csv"
+        filename = f"cronometraje_{fecha_str}.xlsx"
 
         # Preparar respuesta de archivo en FastAPI
         headers = {
@@ -213,8 +220,8 @@ def exportar_excel(elementos: List[ElementoTrabajo]) -> Response:
         }
 
         return Response(
-            content=csv_bytes,
-            media_type="text/csv; charset=utf-8",
+            content=excel_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers=headers
         )
     except Exception as e:
